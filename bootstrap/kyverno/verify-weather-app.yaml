@@ -21,10 +21,10 @@ spec:
           values: [staging, prod]
   # docker hub accepts several spellings of the same image
   matchImageReferences:
-    - glob: amirgablinger/weather-app*
-    - glob: docker.io/amirgablinger/weather-app*
-    - glob: index.docker.io/amirgablinger/weather-app*
-    - glob: registry-1.docker.io/amirgablinger/weather-app*
+    - glob: amirgablinger/mc-weather-app*
+    - glob: docker.io/amirgablinger/mc-weather-app*
+    - glob: index.docker.io/amirgablinger/mc-weather-app*
+    - glob: registry-1.docker.io/amirgablinger/mc-weather-app*
   attestors:
     - name: cosign
       cosign:

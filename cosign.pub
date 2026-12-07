@@ -5,4 +5,4 @@ jtCOP3Np0f1t7zNpNEXnWS9kharYNZmibj7E7Ns6bE0Iok+gb+X1g8Azgw==
 
 public half of KMS alias/mc-cosign (eu-central-1). the same key is pasted in bootstrap/kyverno/verify-weather-app.yaml
 (key.data) - Kyverno verifies with it, no KMS call -> works on GKE when AWS is down.
-manual check: cosign verify --key cosign.pub docker.io/amirgablinger/weather-app@sha256:<digest>
+manual check: cosign verify --key cosign.pub docker.io/amirgablinger/mc-weather-app@sha256:<digest>

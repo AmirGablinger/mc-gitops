@@ -33,7 +33,7 @@ spec:
     spec:
       containers:
         - name: weather-pod
-          image: "amirgablinger/weather-app@{{ required "image.digest must be set (vals/image-<env>.yaml)" .Values.image.digest }}"
+          image: "amirgablinger/mc-weather-app@{{ required "image.digest must be set (vals/image-<env>.yaml)" .Values.image.digest }}"
           ports:
           - containerPort: 5000 # for gunicorn
           env:
