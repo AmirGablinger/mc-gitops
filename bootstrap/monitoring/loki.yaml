@@ -1,0 +1,87 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: loki
+    targetRevision: 21.4.1
+    helm:
+      valuesObject:
+        loki:
+          auth_enabled: false # one tenant, Alloy and Grafana send no tenant header
+          commonConfig:
+            replication_factor: 1
+            # only one copy of data
+          schemaConfig:
+            configs:
+              - from: "2026-11-01"
+                store: tsdb
+                object_store: s3
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+          storage:
+            type: s3
+            bucketNames:
+              chunks: mc-observability-540091792486-eu-central-1
+              ruler: mc-observability-540091792486-eu-central-1
+            s3:
+              region: eu-central-1
+          limits_config:
+            retention_period: 360h # the life of the data
+          compactor:
+            retention_enabled: true # deletes old data
+            delete_request_store: s3
+          structuredConfig:
+            storage_config:
+              object_prefix: loki/ # this is his folder in s3
+            ruler: # Loki's own alert rules - unused. local = it stops listing the bucket ROOT (its role only reaches loki*)
+              storage:
+                type: local
+                local:
+                  directory: /tmp/loki-rules
+            ingester:
+              wal: # in Loki 3.x the flag lives under wal (it is the WAL that gets flushed)
+                flush_on_shutdown: true # pod stopped (teardown, Karpenter move) -> push recent logs to S3 first
+        serviceAccount:
+          name: loki
+        singleBinary:
+          replicas: 1
+          persistence:
+            enabled: false # no EBS
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+        # the chart adds an nginx gateway, a canary, a test pod and two memcached caches by default:
+        # not needed for one pod and a few GB of logs
+        gateway:
+          enabled: false
+        lokiCanary:
+          enabled: false
+        test:
+          enabled: false
+        chunksCache:
+          enabled: false
+        resultsCache:
+          enabled: false
+        sidecar:
+          rules:
+            enabled: false
+        read:
+          replicas: 0 # off in Monolithic
+        write:
+          replicas: 0
+        backend:
+          replicas: 0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

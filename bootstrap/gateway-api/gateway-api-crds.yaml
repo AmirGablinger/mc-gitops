@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-prod-api-crd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2" # its before the default applications and before the ALB implementation
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/kubernetes-sigs/gateway-api.git # a remote repo where there is configuration of it
+    targetRevision: "v1.6.0"
+    path: config/crd/standard
+  destination:
+    server: https://kubernetes.default.svc
+    # CRD in non namespace its just a menifest itsels without an object implementation by itself
+  syncPolicy:
+    automated:
+      selfHeal: true
+    syncOptions: ["ServerSideApply=true"] # this is used to apply big resources in a cases of a gateway-prod applications
+
+# amir notes: prune is dangerous!!!! one to rule them all if i delete the CRD all gateways are kaboom!!!

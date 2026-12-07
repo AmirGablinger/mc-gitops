@@ -1,0 +1,6 @@
+apiVersion: v2
+name: weather-app
+type: application
+version: 1.0.0
+# that defines the dir as an application that operates
+# as helm package that needs to be rendered and can be run

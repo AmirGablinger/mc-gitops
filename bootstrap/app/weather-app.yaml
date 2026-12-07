@@ -1,0 +1,47 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: weather-set
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4" # after the databases are restored (restore Jobs, wave 3) else the app could
+                                       # create empty tables first and the restore would skip
+spec:
+  goTemplate: true # unleash the GO!!!! (allows all the go variables to be used) it extends its usage
+  goTemplateOptions: ["missingkey=error"] # a guardrail that blocks any variable that dosent exist to be empty instead it blocks it from being created like that (i can use it because of unleashin the GO!!)
+  generators:
+    - list:
+        elements:
+          - env: prod
+          - env: staging
+  template:
+    metadata:
+      name: 'weather-app-{{.env}}'
+    spec:
+      project: weather-app-guardrail
+      source:
+        helm:
+          valueFiles:
+            - 'vals/values-{{.env}}.yaml' # connects the file to the vals file according to its env
+            - 'vals/image-{{.env}}.yaml' # the image digest - only Jenkins and MRs change it
+        repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git
+        targetRevision: "main"
+        path: "weather-app"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.env}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions: ["CreateNamespace=true"]
+        managedNamespaceMetadata: # ArgoCD creates staging/prod with this label
+          labels:
+            istio.io/dataplane-mode: ambient # join the Istio mesh (PERMISSIVE: the ALB's plaintext is still accepted)
+
+# amir notes:
+# this applicationset is used to create from its template and generator two applications
+# they are made according to the env
+# i chose to use automatic in both because right now i want automation,
+# its a small project that i trust the pushes to git i made and i can easily revert it
+# also there is no importer user data or user flow that gets hurt in an error so yeah its ok

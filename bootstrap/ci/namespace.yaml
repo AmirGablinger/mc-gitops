@@ -1,0 +1,6 @@
+# namespace for the short lived ci agent pod (one pod per build, created and deleted by Jenkins)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ci
+# it exist because i want it to always exist but the agent i dont care for it

@@ -1,0 +1,17 @@
+replicas: 1 # ignored when the HPA is on (prod)
+image: {}   # empty on purpose: the digest comes from image-<env>.yaml and required fails without it
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi # over it will be OOMKilled
+
+# HPA will only be in prod i dont need in staging
+hpa:
+  enabled: false
+
+# Argo Rollouts canary will be set only in prod so the default is false
+rollout:
+  enabled: false

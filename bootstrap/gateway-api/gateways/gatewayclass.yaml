@@ -1,0 +1,11 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: aws-alb
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # dont run this file if kind doesnt exsist
+                                                                      # without it it can run before the crd is initiated
+spec:
+  controllerName: gateway.k8s.aws/alb # AWS ALB creation
+
+# this is cluster scoped

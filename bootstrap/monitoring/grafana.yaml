@@ -1,0 +1,95 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: grafana
+    targetRevision: 14.4.1
+    helm:
+      valuesObject:
+        admin:
+          existingSecret: grafana-admin
+          userKey: admin-user # secret that ESO creates from Vault its just a placeholder
+          passwordKey: admin-password
+        persistence:
+          enabled: false
+        testFramework:
+          enabled: false # the charts test pod - not needed
+        datasources:
+          datasources.yaml:
+            apiVersion: 1
+            datasources:
+              - name: Mimir
+                uid: mimir
+                type: prometheus # Mimir uses promql
+                url: http://mimir.monitoring.svc:8080/prometheus
+                isDefault: true
+              - name: Loki
+                uid: loki
+                type: loki
+                url: http://loki.monitoring.svc:3100
+              - name: Tempo
+                uid: tempo
+                type: tempo
+                url: http://tempo.monitoring.svc:3200
+        # dashboards from git
+        dashboardProviders:
+          dashboardproviders.yaml:
+            apiVersion: 1
+            providers:
+              - name: default
+                type: file
+                options:
+                  path: /var/lib/grafana/dashboards/default
+        dashboards:
+          default:
+            cpu-ram:
+              # loads the dashboard from git and configures it
+              # grafana will have a dashboard of the cpu usage of every node and of namespaces and usage of memory of every node and namespace
+              json: |
+                {
+                  "title": "mc: CPU & RAM",
+                  "uid": "cpu-ram",
+                  "time": {"from": "now-1h", "to": "now"},
+                  "refresh": "30s",
+                  "panels": [
+                    {
+                      "title": "Node CPU %", "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+                      "datasource": {"type": "prometheus", "uid": "mimir"},
+                      "fieldConfig": {"defaults": {"unit": "percent", "max": 100}},
+                      "targets": [{"expr": "100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))", "legendFormat": "{{instance}}"}]
+                    },
+                    {
+                      "title": "Node RAM %", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+                      "datasource": {"type": "prometheus", "uid": "mimir"},
+                      "fieldConfig": {"defaults": {"unit": "percent", "max": 100}},
+                      "targets": [{"expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)", "legendFormat": "{{instance}}"}]
+                    },
+                    {
+                      "title": "CPU by namespace (cores)", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+                      "datasource": {"type": "prometheus", "uid": "mimir"},
+                      "fieldConfig": {"defaults": {"unit": "short"}},
+                      "targets": [{"expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{container!=\"\"}[5m]))", "legendFormat": "{{namespace}}"}]
+                    },
+                    {
+                      "title": "RAM by namespace", "type": "timeseries", "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+                      "datasource": {"type": "prometheus", "uid": "mimir"},
+                      "fieldConfig": {"defaults": {"unit": "bytes"}},
+                      "targets": [{"expr": "sum by (namespace) (container_memory_working_set_bytes{container!=\"\"})", "legendFormat": "{{namespace}}"}]
+                    }
+                  ]
+                }
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {memory: 512Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

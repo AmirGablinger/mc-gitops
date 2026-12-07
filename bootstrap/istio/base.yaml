@@ -1,0 +1,34 @@
+# istio in ambient mode ztunnel not the sidecar envoy
+# pods join by a namespace label
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istio-base
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2" # CRD first
+spec:
+  project: default
+  source:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: base
+    targetRevision: 1.31.4
+    helm:
+      valuesObject:
+        base:
+          # the Istio docs: it needs to be applied like that because argo sets it in ignore and to download istion i need ignore and then fail
+          validationFailurePolicy: Fail
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: istio-system
+  # istiod writes its CA into this webhook at runtime ArgoCD would call it drift and fight it
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      # ServerSideApply means the api server renders it and not argo because its big
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true", "RespectIgnoreDifferences=true"]

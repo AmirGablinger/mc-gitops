@@ -1,0 +1,172 @@
+# alloy the collector it scrapes every metric source and pushes
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    targetRevision: 1.15.0
+    helm:
+      valuesObject:
+        controller:
+          type: deployment
+          replicas: 1
+          volumes:
+            extra:
+              - {name: buffer, emptyDir: {}} # metrics wait here if mimir is down
+        rbac:
+          rules:
+            - apiGroups: ["", "discovery.k8s.io"]
+              resources: ["pods", "pods/log", "services", "endpoints", "endpointslices", "namespaces"] # pods/log: read logs
+              verbs: ["get", "list", "watch"]
+          clusterRules:
+            - apiGroups: [""]
+              resources: ["nodes", "nodes/metrics"]
+              verbs: ["get", "list", "watch"]
+        alloy:
+          storagePath: /tmp/alloy
+          # OTLP from the apps: alloy.monitoring.svc:4317 (gRPC) / :4318 (HTTP - what tracing.py uses)
+          extraPorts:
+            - {name: otlp-grpc, port: 4317, targetPort: 4317, protocol: TCP}
+            - {name: otlp-http, port: 4318, targetPort: 4318, protocol: TCP}
+          mounts:
+            extra:
+              - {name: buffer, mountPath: /tmp/alloy}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 473 # the alloy user of the official image
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          configMap:
+            content: |
+              // where every metric goes
+              prometheus.remote_write "mimir" {
+                endpoint {
+                  url = "http://mimir.monitoring.svc:8080/api/v1/push"
+                }
+              }
+
+              // every Service that asks to be scraped (annotation prometheus.io/scrape: "true"):
+              discovery.kubernetes "services" {
+                role = "endpoints"
+              }
+              discovery.relabel "services" {
+                targets = discovery.kubernetes.services.targets
+                rule {
+                  source_labels = ["__meta_kubernetes_service_annotation_prometheus_io_scrape"]
+                  regex         = "true"
+                  action        = "keep"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_service_name"]
+                  target_label  = "job"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule { // annotation prometheus.io/scheme: https (weather-app) -> scrape with https. no annotation = http as before
+                  source_labels = ["__meta_kubernetes_service_annotation_prometheus_io_scheme"]
+                  regex         = "(https?)"
+                  target_label  = "__scheme__"
+                }
+              }
+              prometheus.scrape "services" {
+                targets      = discovery.relabel.services.output
+                honor_labels = true // kube-state-metrics labels describe the OBJECT
+                tls_config { // only used by https targets: the app's cert is from our private CA (mc-ca), alloy does not know it
+                  insecure_skip_verify = true
+                }
+                forward_to   = [prometheus.remote_write.mimir.receiver]
+              }
+
+              // 2. cAdvisor = CPU/RAM per container, built into every node's kubelet
+              discovery.kubernetes "nodes" {
+                role = "node"
+              }
+              prometheus.scrape "cadvisor" {
+                targets           = discovery.kubernetes.nodes.targets
+                metrics_path      = "/metrics/cadvisor"
+                scheme            = "https"
+                bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token" // alloys SA token
+                tls_config {
+                  insecure_skip_verify = true
+                }
+                honor_labels = true
+                forward_to   = [prometheus.remote_write.mimir.receiver]
+              }
+
+              // 3. LOGS: every container's stdout/stderr, read through the Kubernetes API (like `kubectl logs`,
+              //    no access to the node's disk) -> Loki. labels = how you filter them in Grafana
+              discovery.kubernetes "pods" {
+                role = "pod"
+              }
+              discovery.relabel "pod_logs" {
+                targets = discovery.kubernetes.pods.targets
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  target_label  = "container"
+                }
+              }
+              loki.source.kubernetes "pods" {
+                targets    = discovery.relabel.pod_logs.output
+                forward_to = [loki.write.loki.receiver]
+              }
+              loki.write "loki" {
+                endpoint {
+                  url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+                }
+              }
+
+              // 4. TRACES: the apps send OpenTelemetry spans here (OTLP) -> batch -> Tempo
+              otelcol.receiver.otlp "apps" {
+                grpc {
+                  endpoint = "0.0.0.0:4317"
+                }
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+                output {
+                  traces = [otelcol.processor.batch.default.input]
+                }
+              }
+              otelcol.processor.batch "default" { // send in groups, not one span at a time
+                output {
+                  traces = [otelcol.exporter.otlp.tempo.input]
+                }
+              }
+              otelcol.exporter.otlp "tempo" {
+                client {
+                  endpoint = "tempo.monitoring.svc:4317"
+                  tls {
+                    insecure = true // plain gRPC inside the cluster - the mesh already encrypts pod to pod
+                  }
+                }
+              }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

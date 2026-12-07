@@ -1,0 +1,45 @@
+# used to validate the signature with the public key of KMS alias/mc-cosign
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-weather-app-images
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # it means argo wont fail the sync if a cr is applied before its crd
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail # if kyverno down no weather-app pod is created
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [staging, prod]
+  # docker hub accepts several spellings of the same image
+  matchImageReferences:
+    - glob: amirgablinger/weather-app*
+    - glob: docker.io/amirgablinger/weather-app*
+    - glob: index.docker.io/amirgablinger/weather-app*
+    - glob: registry-1.docker.io/amirgablinger/weather-app*
+  attestors:
+    - name: cosign
+      cosign:
+        key:
+          # the PUBLIC half of the key the Jenkinsfile signs with (KMS alias/mc-cosign). a public key is not a secret ->
+          # fine in git. verifying needs no AWS call -> the same policy works on EKS and on GKE when AWS is down.
+          # (Infinity used kms: awskms:///alias/infinity-cosign - that needs KMS reachable at every pod start)
+          # export again: AWS_REGION=eu-central-1 cosign public-key --key awskms:///alias/mc-cosign (also in /cosign.pub)
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETyoBWRP0u2SQyAu0X5iSAn3fKyEw
+            jtCOP3Np0f1t7zNpNEXnWS9kharYNZmibj7E7Ns6bE0Iok+gb+X1g8Azgw==
+            -----END PUBLIC KEY-----
+  validations:
+    # every matching container image needs a valid signature (made by KMS, checked with the public key)
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.cosign])).all(e, e > 0)
+      message: weather-app image is not signed by the Jenkins cosign key

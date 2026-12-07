@@ -1,0 +1,123 @@
+# Postgres <-> S3 (s3://mc-db-backups-<acct>-eu-central-1/postgres/weather_<env>.dump, versioning keeps old ones).
+#   backup  = a CronJob that NEVER runs by itself (suspend). deploy.sh teardown runs it once:
+#             kubectl -n databases create job --from=cronjob/postgres-backup ... and waits for it
+#   restore = a Job that runs once per rebuild: a dump exists AND the database is empty -> load it
+# both: pg tool in an initContainer/container + aws-cli, files passed through an emptyDir. official images only.
+# AWS access: Pod Identity on SA postgres-backup (terraform/cluster/db-backups.tf) - only the postgres/ prefix.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres-backup
+  namespace: databases
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: databases
+spec:
+  suspend: true # never on a schedule - only `kubectl create job --from` at teardown
+  schedule: "0 0 1 1 *" # required by the API, never used (suspended)
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: postgres-backup
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000 # the emptyDir belongs to that user
+          initContainers:
+            - name: dump # 1st: pg_dump every env's database into the shared folder
+              image: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie # same pg version as the server
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  for env in staging prod; do
+                    # each env dumps with its OWN user (it owns its database), password from its CNPG Secret
+                    PGPASSWORD=$(cat /secrets/$env/password) pg_dump -h postgres-rw -U weather_$env -d weather_$env \
+                      -Fc -f /dump/weather_$env.dump   # -Fc = compressed custom format (pg_restore reads it)
+                    echo "dumped weather_$env"
+                  done
+              volumeMounts:
+                - {name: dump, mountPath: /dump}
+                - {name: staging, mountPath: /secrets/staging, readOnly: true}
+                - {name: prod, mountPath: /secrets/prod, readOnly: true}
+          containers:
+            - name: upload # 2nd: same file name every time = the newest is always <db>.dump
+              image: amazon/aws-cli:2.41.2
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  for env in staging prod; do
+                    aws s3 cp /dump/weather_$env.dump s3://mc-db-backups-540091792486-eu-central-1/postgres/weather_$env.dump
+                  done
+              env:
+                - {name: HOME, value: /tmp} # aws-cli wants a writable home (non-root)
+              volumeMounts:
+                - {name: dump, mountPath: /dump}
+          volumes:
+            - {name: dump, emptyDir: {}}
+            - {name: staging, secret: {secretName: pg-role-weather-staging}}
+            - {name: prod, secret: {secretName: pg-role-weather-prod}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-restore
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "3" # after the Cluster (1) and the databases (2); the apps wait for it (wave 4)
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      serviceAccountName: postgres-backup # same role: read the postgres/ prefix
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: download # 1st: fetch the dumps that exist (none on the very first install)
+          image: amazon/aws-cli:2.41.2
+          command: ["sh", "-ec"]
+          args:
+            - |
+              for env in staging prod; do
+                key=s3://mc-db-backups-540091792486-eu-central-1/postgres/weather_$env.dump
+                if aws s3 ls "$key" > /dev/null; then aws s3 cp "$key" /dump/; else echo "no dump for $env yet"; fi
+              done
+          env:
+            - {name: HOME, value: /tmp}
+          volumeMounts:
+            - {name: dump, mountPath: /dump}
+      containers:
+        - name: restore # 2nd: load a dump only into an EMPTY database (never over live data)
+          image: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie
+          command: ["sh", "-ec"]
+          args:
+            - |
+              for env in staging prod; do
+                export PGPASSWORD=$(cat /secrets/$env/password)
+                # wait for the server + this database (the Database object may need a few seconds)
+                until psql -h postgres-rw -U weather_$env -d weather_$env -c 'select 1' > /dev/null 2>&1; do sleep 3; done
+                [ -f /dump/weather_$env.dump ] || { echo "weather_$env: no dump - fresh start"; continue; }
+                tables=$(psql -h postgres-rw -U weather_$env -d weather_$env -tAc "select count(*) from pg_tables where schemaname='public'")
+                if [ "$tables" = "0" ]; then
+                  pg_restore -h postgres-rw -U weather_$env -d weather_$env --no-owner /dump/weather_$env.dump
+                  echo "weather_$env: restored"
+                else
+                  echo "weather_$env: has $tables tables - not touching it"
+                fi
+              done
+          volumeMounts:
+            - {name: dump, mountPath: /dump}
+            - {name: staging, mountPath: /secrets/staging, readOnly: true}
+            - {name: prod, mountPath: /secrets/prod, readOnly: true}
+      volumes:
+        - {name: dump, emptyDir: {}}
+        - {name: staging, secret: {secretName: pg-role-weather-staging}}
+        - {name: prod, secret: {secretName: pg-role-weather-prod}}

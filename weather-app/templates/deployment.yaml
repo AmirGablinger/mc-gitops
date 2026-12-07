@@ -1,0 +1,87 @@
+# prod = an argo rollout (canary), staging = deployment
+{{- if .Values.rollout.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
+apiVersion: apps/v1
+kind: Deployment # almost the same except the strategy
+{{- end }}
+metadata:
+  name: weather-app
+spec:
+  # a number here would make argo reset it on every sync and fight the HPA
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: weather-pod # a match label to attach the pods that are created to the deployment
+  {{- if .Values.rollout.enabled }}
+  # replaces rollingupdate with rollout of canary
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50 # half the pods gets the new version
+        - pause: {duration: 2m} # duration of seeing if the new version is ok before setting the other half
+  progressDeadlineSeconds: 300 # if a new pod is not ready in 300 seconds
+  progressDeadlineAbort: true # the rollout goes back to the old version by itself
+  {{- end }}
+  template: # defining pods!!
+    metadata:
+      labels:
+        app: weather-pod # for the deployment to attach the pod
+    spec:
+      containers:
+        - name: weather-pod
+          image: "amirgablinger/weather-app@{{ required "image.digest must be set (vals/image-<env>.yaml)" .Values.image.digest }}"
+          ports:
+          - containerPort: 5000 # for gunicorn
+          env:
+          - name: APP_ENV
+            value: {{ required "appEnv must be set (dev/staging/prod)" .Values.appEnv | quote }}
+          - name: POSTGRES_HOST
+            value: postgres-rw.databases.svc.cluster.local
+          - name: GUNICORN_CMD_ARGS # gunicorn every request to stdout goes to alloy then loki
+            # HTTPS on port 5000 with the cert-manager certificate
+            value: "--access-logfile - --certfile /tls/tls.crt --keyfile /tls/tls.key"
+          # traces goes to Alloy then Tempo
+          - name: OTEL_EXPORTER_OTLP_ENDPOINT
+            value: http://alloy.monitoring.svc:4318 # OTLP over HTTP
+          - name: OTEL_SERVICE_NAME
+            value: weather-app # how the app is called in Tempos search
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: deployment.environment={{ .Values.appEnv }} # staging and prod to tell the traces apart
+          envFrom:
+          - secretRef:
+              name: weather-app
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }} # from values.yaml (requests 50m/128Mi, limit 256Mi)
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+              scheme: HTTPS # the pod speaks only HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe: # stuck 3 times will restart the container
+            httpGet:
+              path: /health
+              port: 5000
+              scheme: HTTPS
+            initialDelaySeconds: 15 # give time to boot before the first check
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+          - name: tls
+            mountPath: /tls # tls.crt and tls.key
+            readOnly: true
+      volumes:
+      - name: tls
+        secret:
+          secretName: weather-app-tls # cert-manager writes it the pod waits until it exists
+
+# amir notes:
+# matchLabel is to count the pods it has and recognize them
+# the - required in app env and image
+# are values that i putted them as a guardrail so it wont take the default of them in a case of undefined
+# the app_Env is used to have for each one a separate environment

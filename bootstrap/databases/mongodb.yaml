@@ -1,0 +1,95 @@
+# statefulset  one database per env inside it  weather_staging and weather_prod
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongodb-init
+  namespace: databases
+data:
+  # creates the env in every rebuild
+  init.js: |
+    for (const env of ["staging", "prod"]) {
+      const name = "weather_" + env;
+      db.getSiblingDB(name).createUser({
+        user: name,
+        pwd: process.env[env.toUpperCase() + "_PASSWORD"], // STAGING_PASSWORD / PROD_PASSWORD from the Secret
+        roles: [{ role: "readWrite", db: name }], // only its own database
+      });
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: databases
+spec:
+  clusterIP: None
+  selector:
+    app: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after its Secret
+spec:
+  serviceName: mongodb
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999 # the mongodb user of the official image
+        fsGroup: 999 # the new disk belongs to that user, so mongo can write /data/db
+      containers:
+        - name: mongodb
+          image: mongo:8.0.38
+          # default cache half of the node RAM that is far too much
+          args: ["--wiredTigerCacheSizeGB", "0.25"]
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              value: root
+          envFrom:
+            - secretRef:
+                name: mongodb
+          ports:
+            - name: mongodb
+              containerPort: 27017
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: mongodb-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: gp3
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi

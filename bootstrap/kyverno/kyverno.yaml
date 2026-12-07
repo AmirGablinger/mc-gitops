@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # before reguler stuff to check them
+spec:
+  project: default
+  source:
+    repoURL: https://kyverno.github.io/kyverno # a remote repo where there is configuration of it
+    chart: kyverno # helm repo that i take from
+    targetRevision: 3.9.2
+    # no AWS_REGION env any more (Infinity needed it for the KMS lookup): the policy carries the public key itself
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: [ "ServerSideApply=true" , "CreateNamespace=true"]  # this is used to apply big resources

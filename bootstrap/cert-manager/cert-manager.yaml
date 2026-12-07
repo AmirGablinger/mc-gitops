@@ -1,0 +1,35 @@
+# signs TLS certificates inside the cluster
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2" # its CRD need to exist before issuers
+spec:
+  project: default
+  source:
+    repoURL: https://charts.jetstack.io
+    chart: cert-manager
+    targetRevision: v1.21.3
+    helm:
+      valuesObject:
+        crds:
+          enabled: true # the chart installs the CRD
+          keep: true    # and never deletes them on uninstall
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  # writes the CA into the webhook configs after the sync argo would see a diff forever
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true", "RespectIgnoreDifferences=true"]

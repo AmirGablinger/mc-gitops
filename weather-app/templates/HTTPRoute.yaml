@@ -1,0 +1,15 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: weather-app
+spec:
+  parentRefs:
+    - name: {{ required "prod / tools please" .Values.gateway }} # tthe name of the gateway
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    - {{ required "dev/staging/prod please" .Values.hostname | quote }} # the record that directs requests to the app
+  rules:
+    - backendRefs:
+        - name: weather-app # the service the HTTPRoute directs to
+          port: 443 # the Service's https port (service.yaml)

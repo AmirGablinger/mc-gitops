@@ -1,0 +1,33 @@
+# an empty node will be terminated
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: karpenter
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # CRD
+spec:
+  project: default
+  source:
+    repoURL: public.ecr.aws/karpenter
+    chart: karpenter
+    targetRevision: 1.15.2
+    helm:
+      valuesObject:
+        settings:
+          clusterName: mc-cluster
+        replicas: 1 # i have only one node by default
+        serviceAccount:
+          name: karpenter
+        controller:
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: karpenter
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["ServerSideApply=true", "CreateNamespace=true"]

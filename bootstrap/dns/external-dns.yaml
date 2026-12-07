@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-dns
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # after the CRD
+spec:
+  project: default
+  source:
+    repoURL: https://kubernetes-sigs.github.io/external-dns/ # a Helm repo (index + packaged charts) it aint git bruh
+    chart: external-dns # the chart name in the repo
+    targetRevision: 1.24.0
+    helm:
+      valuesObject:
+        provider: # where does he write it!
+          name: aws
+        sources: [gateway-httproute] # the charts default is service and ingress but i only use HTTPRoutes also its where the record points
+        domainFilters: [amir-weather-application.click]
+        policy: sync # it can delete records whose HTTPRoute was removed unlike the outer-sync
+        txtOwnerId: mc # its signature on every record it creates it only touches records with this signature
+        # so the apex record  never left dangling after teardown with that
+        txtPrefix: "extdns-%{record_type}."
+        serviceAccount:
+          name: aws-external-dns
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-dns
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["CreateNamespace=true"]

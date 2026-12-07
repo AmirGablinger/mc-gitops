@@ -1,0 +1,20 @@
+# the apps certificate for the ALB the ALB ends the browsers TLS with ACM and then opens a new TLS to the pod
+# its for prod and staging
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: weather-app
+spec:
+  secretName: weather-app-tls
+  issuerRef:
+    kind: ClusterIssuer # cert manager resource that signs TLS certificates for any namespace
+    name: mc-ca
+  dnsNames: # the service
+    - weather-app
+    - weather-app.{{ .Release.Namespace }}.svc
+    - weather-app.{{ .Release.Namespace }}.svc.cluster.local
+  duration: 2160h    # 90 days until expiration
+  renewBefore: 360h  # renew 15 days before the end. the new one
+  privateKey:
+    algorithm: ECDSA # small and fast key
+    size: 256

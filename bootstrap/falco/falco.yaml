@@ -1,0 +1,33 @@
+# reports suspicious behaviour in app
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: falco
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://falcosecurity.github.io/charts
+    chart: falco
+    targetRevision: 9.2.2
+    helm:
+      valuesObject:
+        driver:
+          kind: modern_ebpf # watches syscalls
+        falco:
+          json_output: true # it comes as json
+        podPriorityClassName: system-node-critical
+        resources:
+          requests: {cpu: 20m, memory: 128Mi}
+          limits: {memory: 512Mi}
+        falcosidekick:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: falco
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["CreateNamespace=true"]
+# ebpf is a program that lets you run a program that watches the syscall without changing them

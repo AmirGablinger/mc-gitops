@@ -1,0 +1,74 @@
+# reachable only from my IPs - and the IPs are NOT here: they live in terraform.tfvars (admin_ips)
+apiVersion: gateway.k8s.aws/v1
+kind: LoadBalancerConfiguration
+metadata:
+  name: tools-lbconfig
+  namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  scheme: internet-facing
+  loadBalancerName: mc-tools
+  # a security group made by tools-alb-sg.tf
+  securityGroups: ["mc-tools-alb"]
+  manageBackendSecurityGroupRules: true
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: tools
+  namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  gatewayClassName: aws-alb #refers to the gatewayclass for implying that its aws alb
+  infrastructure:
+    parametersRef: # reference what controller is responsible here by attaching it (lb-conf)
+      group: gateway.k8s.aws
+      kind: LoadBalancerConfiguration
+      name: tools-lbconfig
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same # only routes from this namespace gateway
+    - name: https
+      protocol: HTTPS
+      port: 443
+      # controller finds the ACM cert by the hostname
+      # wildcard for all subdomains
+      hostname: "*.amir-weather-application.click"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: acm-discovery
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            # a list of ns it will send to
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [staging, gateway, argocd, monitoring]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: tools-http-redirect
+  namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # dont run this file if kind doesnt exsist
+                                                                      # without it it can run before the crd is initiated
+spec:
+  parentRefs:
+    - name: tools
+      sectionName: http # without it  every listener would go to https in an endless loop di loop
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https # redirects the request to https
+            statusCode: 301

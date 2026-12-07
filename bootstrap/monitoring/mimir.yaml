@@ -1,0 +1,155 @@
+# alloy pushes every metric here, the last ~2h stay in memory with wal, then every
+# 2h they go to s3
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mimir
+  namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mimir-config
+  namespace: monitoring
+data:
+  mimir.yaml: |
+    multitenancy_enabled: false # only one main mimir pod
+    usage_stats:
+      enabled: false # no reporting to grafana
+
+    server:
+      http_listen_port: 8080
+      grpc_listen_port: 9095
+      log_level: warn
+    activity_tracker:
+      filepath: /data/metrics-activity.log
+
+    common:
+      storage:
+        backend: s3
+        s3:
+          endpoint: s3.eu-central-1.amazonaws.com
+          region: eu-central-1
+          bucket_name: mc-observability-540091792486-eu-central-1
+    blocks_storage:
+      storage_prefix: mimir # the metric blocks
+      tsdb:
+        dir: /data/tsdb # the WAL + last 2h
+        flush_blocks_on_shutdown: true # pod stopped, upload the head first, lose nothing
+      bucket_store:
+        sync_dir: /data/tsdb-sync
+    # the alert rules come from a FILE in this ConfigMap (rules below), not uploaded through the API
+    # local = read-only, from the directory /etc/mimir/rules/<tenant>/ (tenant "anonymous": multitenancy off)
+    ruler_storage:
+      backend: local
+      local:
+        directory: /etc/mimir/rules
+
+    # ring means who owns which data
+    distributor:
+      ring: {kvstore: {store: inmemory}}
+    ingester:
+      ring:
+        kvstore: {store: inmemory}
+        replication_factor: 1
+    querier:
+      ring: {kvstore: {store: inmemory}}
+    store_gateway:
+      sharding_ring:
+        kvstore: {store: inmemory}
+        replication_factor: 1
+    compactor:
+      data_dir: /data/compactor
+      sharding_ring: {kvstore: {store: inmemory}}
+    query_scheduler:
+      ring: {kvstore: {store: inmemory}}
+    ruler:
+      rule_path: /data/rules
+      ring: {kvstore: {store: inmemory}}
+
+    limits:
+      compactor_blocks_retention_period: 15d
+  # rule prod has no available pod, its inside the mimir pod initiated
+  weather-app-rules.yaml: |
+    groups:
+      - name: weather-app
+        rules:
+          - alert: WeatherAppDown
+            expr: kube_deployment_status_replicas_available{namespace="prod", deployment="weather-app"} == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: "weather-app in prod has no available pod - the site is down"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mimir
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # never two mimirs alive at once
+  selector:
+    matchLabels:
+      app: mimir
+  template:
+    metadata:
+      labels:
+        app: mimir
+    spec:
+      serviceAccountName: mimir
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # the mimir user of the official image
+        fsGroup: 10001
+      containers:
+        - name: mimir
+          image: grafana/mimir:3.2.5
+          args:
+            - -config.file=/etc/mimir/mimir.yaml
+            - -target=all
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 9095
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            initialDelaySeconds: 45
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 448Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/mimir}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          configMap:
+            name: mimir-config
+            items: # each ConfigMap key -> a file path under /etc/mimir
+              - {key: mimir.yaml, path: mimir.yaml}
+              - {key: weather-app-rules.yaml, path: rules/anonymous/weather-app.yaml}
+        - name: data
+          # node disk wal and metrics of 2h
+          emptyDir:
+            sizeLimit: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mimir # how alloy pushes to it
+  namespace: monitoring
+spec:
+  selector:
+    app: mimir
+  ports:
+    - {name: http, port: 8080}
+    - {name: grpc, port: 9095}

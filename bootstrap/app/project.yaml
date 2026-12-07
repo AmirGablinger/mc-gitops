@@ -1,0 +1,18 @@
+# what the apps can deploy, and how
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: weather-app-guardrail
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3" # before the ApplicationSet
+spec:
+  description: weather-app staging and prod only
+  sourceRepos:
+    - http://gitlab-internal.amir-weather-application.click/mc/gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: staging
+    - server: https://kubernetes.default.svc
+      namespace: prod
+# only allowed to be applied in prod and staging

@@ -1,0 +1,4 @@
+# the image that runs in staging - Jenkins or a MR changes this file
+# digest checks it for any changes
+image:
+  digest: "sha256:dd176ce48aab35f7ba603ff3121e431b1167c8fcd15dd734ba5634db6bf914cf"

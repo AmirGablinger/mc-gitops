@@ -1,0 +1,65 @@
+# redis holds the weather api cache
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after its Secret is created in wave 0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999 # the redis user
+      containers:
+        - name: redis
+          image: redis:8.2-alpine # official image
+          args:
+            - --requirepass
+            - $(REDIS_PASSWORD) # puts the env value here
+            - --save
+            - "" # no snapshots to disk
+            - --maxmemory
+            - 128mb # the redis needs to have a limit of its own alittel lower then the pod so no oom kill will occur
+            - --maxmemory-policy
+            - allkeys-lru # the policy of what to do when its full: deletes the longest unused key
+          envFrom:
+            - secretRef:
+                name: redis # REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 192Mi} # 128mb data + overhead
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis # = redis.databases.svc.cluster.local (the app's default REDIS_HOST)
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379
+
+# amirnote: the spec in spec
+# one is for depoloyment and one is for pod thats also why its in a template

@@ -1,0 +1,114 @@
+# MongoDB <-> S3 (s3://mc-db-backups-<acct>-eu-central-1/mongodb/weather_<env>.archive.gz). same pattern as postgres:
+#   backup  = suspended CronJob, deploy.sh teardown runs it once and waits
+#   restore = a Job once per rebuild: a dump exists AND the database has no collections -> load it
+# AWS access: Pod Identity on SA mongodb-backup (terraform/cluster/db-backups.tf) - only the mongodb/ prefix.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mongodb-backup
+  namespace: databases
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-backup
+  namespace: databases
+spec:
+  suspend: true # never on a schedule - only `kubectl create job --from` at teardown
+  schedule: "0 0 1 1 *" # required by the API, never used
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: mongodb-backup
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          initContainers:
+            - name: dump # mongodump each env's database (as root: the init script made the users with it)
+              image: mongo:8.0.38 # same version as the server, has mongodump
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  for env in staging prod; do
+                    mongodump --host mongodb --username root --password "$MONGO_INITDB_ROOT_PASSWORD" \
+                      --authenticationDatabase admin --db weather_$env --gzip --archive=/dump/weather_$env.archive.gz
+                  done
+              envFrom:
+                - secretRef: {name: mongodb} # MONGO_INITDB_ROOT_PASSWORD
+              volumeMounts:
+                - {name: dump, mountPath: /dump}
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.41.2
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  for env in staging prod; do
+                    aws s3 cp /dump/weather_$env.archive.gz s3://mc-db-backups-540091792486-eu-central-1/mongodb/weather_$env.archive.gz
+                  done
+              env:
+                - {name: HOME, value: /tmp}
+              volumeMounts:
+                - {name: dump, mountPath: /dump}
+          volumes:
+            - {name: dump, emptyDir: {}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongodb-restore
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "3" # after mongodb (1); the apps wait for it (wave 4)
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      serviceAccountName: mongodb-backup
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: download
+          image: amazon/aws-cli:2.41.2
+          command: ["sh", "-ec"]
+          args:
+            - |
+              for env in staging prod; do
+                key=s3://mc-db-backups-540091792486-eu-central-1/mongodb/weather_$env.archive.gz
+                if aws s3 ls "$key" > /dev/null; then aws s3 cp "$key" /dump/; else echo "no dump for $env yet"; fi
+              done
+          env:
+            - {name: HOME, value: /tmp}
+          volumeMounts:
+            - {name: dump, mountPath: /dump}
+      containers:
+        - name: restore # only into a database with NO collections (never over live data)
+          image: mongo:8.0.38
+          command: ["sh", "-ec"]
+          args:
+            - |
+              auth="--host mongodb --username root --password $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin"
+              until mongosh $auth --quiet --eval 'db.runCommand({ping: 1})' > /dev/null 2>&1; do sleep 3; done
+              for env in staging prod; do
+                [ -f /dump/weather_$env.archive.gz ] || { echo "weather_$env: no dump - fresh start"; continue; }
+                n=$(mongosh $auth --quiet --eval "db.getSiblingDB('weather_$env').getCollectionNames().length")
+                if [ "$n" = "0" ]; then
+                  mongorestore $auth --gzip --archive=/dump/weather_$env.archive.gz --nsInclude "weather_$env.*"
+                  echo "weather_$env: restored"
+                else
+                  echo "weather_$env: has $n collections - not touching it"
+                fi
+              done
+          envFrom:
+            - secretRef: {name: mongodb}
+          volumeMounts:
+            - {name: dump, mountPath: /dump}
+      volumes:
+        - {name: dump, emptyDir: {}}

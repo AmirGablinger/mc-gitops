@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: weather-app
+  annotations:
+    prometheus.io/scrape: "true" # Alloy scrapes every Service marked like this (its /metrics on the pods port 5000)
+    prometheus.io/scheme: https  # the pods speak only HTTPS ,Alloy scrapes /metrics with https
+spec:
+  type: ClusterIP
+  selector:
+    app: weather-pod
+  ports:
+    - name: https
+      protocol: TCP
+      port: 443 # https, like the name (HTTPRoute.yaml backendRef uses it)
+      targetPort: 5000
+
+# amir notes:
+# port 80 is how you get to the service
+# the label is matched to the pods that uses it
+# targetPort is where it gets sent
+# weather app will be its DNS name that it gets from the coreDNS
+

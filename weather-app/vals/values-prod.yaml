@@ -1,0 +1,12 @@
+appEnv: prod
+gateway: prod
+hostname: amir-weather-application.click # mentioned in HTTPRoute
+
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  cpuPercent: 70
+
+rollout:
+  enabled: true # prod deploys as a canary (templates/deployment.yaml)

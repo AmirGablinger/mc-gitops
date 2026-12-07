@@ -1,0 +1,64 @@
+# ESO creates from it a secret kind
+# data in S3
+# cool: the chart that i use creates a SA for vault by itself! and it also works like that for ESO!
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # ESO and the apps come after it
+spec:
+  project: default
+  source:
+    repoURL: https://helm.releases.hashicorp.com
+    chart: vault
+    targetRevision: 0.34.1
+    helm:
+      valuesObject:
+        injector:
+          enabled: false # no sidecars in app pods ESO makes Secrets instead
+        server:
+          dataStorage:
+            enabled: false # no pvc everything lives in S3
+          readinessProbe:
+            # vault will report ready even if its sealed (cant read its secrets) so the sync will continue
+            # init to unseal it will happen afterward
+            path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+          standalone:
+            enabled: true # dont have raft and dont need
+            config: |
+
+              listener "tcp" {
+                address         = "[::]:8200"
+                # it needs to listen to a port (the default config gets deleted entirely when you start configuring yourself)
+                tls_disable     = 1
+              }
+
+              # the data every secret, policy, token is an object in this bucket
+              storage "s3" {
+                bucket = "mc-vault-540091792486-eu-central-1"
+                region = "eu-central-1"
+              }
+
+              # auto unseal KMS decrypts vaults master key
+              seal "awskms" {
+                region     = "eu-central-1"
+                kms_key_id = "alias/mc-vault"
+              }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vault
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["CreateNamespace=true"]
+    managedNamespaceMetadata: # ArgoCD creates ns vault with this label (ESO lives here too)
+      labels:
+        istio.io/dataplane-mode: ambient # join the Istio mesh: ztunnel mTLS for every pod in the namespace
+
+# amirnotes:
+# vault can have an agent that creates to all pods a sidecar to talk with it but its heavy and ESO is lighter
+
+

@@ -1,0 +1,43 @@
+# selfsigned  : signs the ca certificate
+# mc-ca the ca certificate  has key + cert in Secret mc-ca ns cert-manager
+# mc-ca ClusterIssuer that signs every app cert with that ca
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of cert-manager (wave -2)
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mc-ca
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of cert-manager (wave -2)
+spec:
+  isCA: true # can sign other certificates
+  commonName: mc-ca
+  secretName: mc-ca
+  duration: 87600h # 10 years - it dies with the cluster at teardown anyway
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: mc-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of cert-manager (wave -2)
+spec:
+  ca:
+    secretName: mc-ca # the Secret

@@ -1,0 +1,58 @@
+# postgres has the users table
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after its Secrets
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of CNPG wave -1
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie
+  storage:
+    storageClass: gp3 # from storageclass.yaml
+    size: 5Gi
+  bootstrap:
+    initdb: {}
+  managed:
+    roles:
+      - name: weather_staging
+        login: true
+        passwordSecret:
+          name: pg-role-weather-staging
+      - name: weather_prod
+        login: true
+        passwordSecret:
+          name: pg-role-weather-prod
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+---
+# a database per env
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: weather-staging
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # after the cluster and its roles
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  name: weather_staging
+  owner: weather_staging
+  cluster:
+    name: postgres
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: weather-prod
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  name: weather_prod
+  owner: weather_prod
+  cluster:
+    name: postgres

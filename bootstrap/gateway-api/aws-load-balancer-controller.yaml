@@ -1,0 +1,34 @@
+# configures thhe lb controller that talks to aws to ask for lb according to the other files
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lb-controller
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # its before the gateway-prod and after the CRD
+spec:
+  project: default
+  source:
+    repoURL: https://aws.github.io/eks-charts # a remote repo where there is configuration of it (index + packaged charts) it aint git bruh
+    chart: aws-load-balancer-controller # helm repo that i take from in the repo there are multiple
+    targetRevision: 3.6.3 # the chart version
+    helm: # setting values into the chart to create the lb-controller
+      valuesObject:
+        clusterName: mc-cluster
+        region: eu-central-1
+        vpcTags:
+          Name: mc-vpc
+        serviceAccount:
+          name: aws-load-balancer-controller
+        controllerConfig:
+          featureGates:
+            ALBGatewayAPI: true
+        replicaCount: 1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system # the controller will be putted in here
+  syncPolicy:
+    automated:
+      prune: true # delete the chart objects but the alb will be alive
+      selfHeal: true
+    syncOptions: ["ServerSideApply=true"] # this is used to apply big resources in a cases of a gateway-prod applications

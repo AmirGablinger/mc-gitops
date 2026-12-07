@@ -1,0 +1,59 @@
+# karpenter can launch
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of Karpenter (wave -1)
+spec:
+  template:
+    spec:
+      requirements: # the settings of the nodes
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: [t3.medium, t3.large]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [on-demand]
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+      nodeClassRef: # the EC2 details below
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+  limits:
+    cpu: "4" # karpenter can create a sum of 4 CPU
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized # remove empty nodes
+    consolidateAfter: 1m # wait 1 minute before removing
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  role: mc-karpenter-role
+  amiSelectorTerms:
+    - alias: al2023@latest # Amazon Linux 2023 for EKS
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: mc-cluster
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: mc-cluster
+  kubelet:
+    maxPods: 110 # prefix delegation gives more ips
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 30Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+
+# amirnote:
+#nodepool is what karpenter is allowed to launch
+# ec2nodeclass is how the EC2 looks

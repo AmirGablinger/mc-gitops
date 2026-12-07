@@ -1,0 +1,48 @@
+# why separate routes for these two?
+# they are EC2 outside the cluster, so there is no
+# k8s service to point at (HTTPRoute normally sends to a service the request so how will it do to something real?)
+# terraform in ec2.tf creates gitlab-tg and jenkins-tg and registers the machines in them
+# the names are fixed because i chose them in ec2.tf each.key-tg so no ARN in git
+# terraform created the machines, so it knows their IDs and can register them in the target groups
+# the lb controller turns each route into a listener rule on the tools alb:
+# gitlab.amir...  -> target group  -> EC2 :80
+# jenkins.amir... -> target group  -> EC2 :8080
+# They attach ONLY to the https listener of the tools Gateway. Port 80 is already handled by
+# tools-http-redirect in tools.yaml (every http request -> https)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gitlab
+  namespace: gateway # allowed on the tools https listener (allowedRoutes in tools.yaml)
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # HTTPRoute is a CRD kind (wave -2)
+spec:
+  parentRefs: # attach to the tools Gateway, https listener only
+    - name: tools
+      sectionName: https
+  hostnames:
+    - "gitlab.amir-weather-application.click"
+  rules:
+    - backendRefs:
+        - group: "" # not a Kubernetes API group the target is an AWS object
+          kind: TargetGroupName # attaches to an existing AWS target group not a service as the normies pods
+          name: gitlab-tg
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jenkins
+  namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - name: tools
+      sectionName: https
+  hostnames:
+    - "jenkins.amir-weather-application.click"
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: TargetGroupName # attaches to an existing AWS target group not a service
+          name: jenkins-tg # the existing tg

@@ -1,0 +1,4 @@
+# the image that runs in prod - Jenkins or a MR changes this file
+# digest checks it for any changes
+image:
+  digest: "sha256:bd9e4fd1da91f0693b0b825ca831664fc2575acf402944e230da91c19c2b2c72"

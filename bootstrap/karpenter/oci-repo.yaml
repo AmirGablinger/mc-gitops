@@ -1,0 +1,14 @@
+# tells argo that public.ecr.aws/karpenter is a helm repo inside an oci registry (has no index.yaml)
+# its secret because that is how argo stores repo settings
+apiVersion: v1
+kind: Secret
+metadata:
+  name: karpenter-oci-repo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository # ArgoCD picks it up as a repository by this label
+stringData:
+  type: helm
+  name: karpenter
+  url: public.ecr.aws/karpenter
+  enableOCI: "true"

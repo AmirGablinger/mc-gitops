@@ -1,0 +1,3 @@
+appEnv: staging
+gateway: tools
+hostname: staging.amir-weather-application.click

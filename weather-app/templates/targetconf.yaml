@@ -1,0 +1,15 @@
+apiVersion: gateway.k8s.aws/v1
+kind: TargetGroupConfiguration
+metadata:
+  name: weather-app
+spec:
+  targetReference:
+    name: weather-app # the service it applies to
+  defaultConfiguration:
+    targetType: ip
+    protocol: HTTPS # ALB to pod is TLS gunicorn has the cert
+    healthCheckConfig:
+      healthCheckProtocol: HTTPS # the pods answer only HTTPS
+      healthCheckPath: /health   # the route of health in the app so it will know its alive
+# the settings for target group will create for the service from / in hrealth check to /health
+# and for the target group to send straight to the pods
