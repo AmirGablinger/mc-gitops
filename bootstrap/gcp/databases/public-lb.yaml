@@ -1,6 +1,6 @@
 # option A (2026-12-07): the DATA lives on GKE, the APP on EKS. these Services are the door from AWS into the
 # databases: a public L4 load balancer each (GKE external passthrough Network LB), on a FIXED IP reserved in
-# terraform/gcp/dr-base/db-ips.tf (EKS has the IPs in git: bootstrap/aws/databases/remote-services.yaml).
+# terraform/gcp/dr-base/db-ips.tf. EKS finds them by name: <db>.db.<domain> (Route53, terraform/aws/dns/db-records.tf).
 # loadBalancerSourceRanges: GKE writes the firewall rule - ONLY the EKS NAT IP (fixed EIP mc-nat, made by hand,
 # terraform/aws/network) may connect. no VPN: the traffic crosses the internet. security is the NEXT stage -
 # Istio between the clouds (one east-west gateway + mTLS) replaces these 3 LBs.
