@@ -1,0 +1,13 @@
+# GKE twin of aws/databases/storageclass.yaml. the NAME stays gp3 on purpose: postgres.yaml + mongodb.yaml
+# (bootstrap/common) ask for storageClass gp3 and must not change per cloud. behind the name: a Persistent Disk
+# pd-balanced (SSD-backed, the closest to EBS gp3)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+provisioner: pd.csi.storage.gke.io # GKE's built-in disk driver (on EKS: the EBS CSI add-on)
+parameters:
+  type: pd-balanced
+volumeBindingMode: WaitForFirstConsumer # make the disk in the zone where the pod lands
+reclaimPolicy: Delete # the data lives in the GCS dumps, the disk dies with the DR cluster
+allowVolumeExpansion: true

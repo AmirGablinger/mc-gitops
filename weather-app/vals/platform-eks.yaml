@@ -1,0 +1,2 @@
+# EKS (AWS, primary): ALB TargetGroupConfiguration, Vault paths weather-app/<env>
+platform: eks

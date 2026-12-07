@@ -1,0 +1,19 @@
+{{- if eq (required "platform eks / gke please (vals/platform-*.yaml)" .Values.platform) "gke" }}
+# GKE only: the twin of targetconf.yaml. the GKE Gateway controller health-checks every pod (NEG = the pods
+# themselves, like targetType ip) - by default with HTTP on "/". the pods speak only HTTPS and answer on /health
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: weather-app
+spec:
+  default:
+    config:
+      type: HTTPS
+      httpsHealthCheck:
+        port: 5000 # the container port (the LB checks the pod directly, not the Service port 443)
+        requestPath: /health
+  targetRef:
+    group: ""
+    kind: Service
+    name: weather-app
+{{- end }}

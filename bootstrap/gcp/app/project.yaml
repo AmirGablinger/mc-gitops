@@ -1,0 +1,22 @@
+# GKE copy of aws/app/project.yaml: the GitHub mirror instead of GitLab, prod only
+# what the apps can deploy, and how
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: weather-app-guardrail
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3" # before the ApplicationSet
+spec:
+  description: weather-app prod only (GKE = the DR copy, no staging)
+  sourceRepos:
+    - https://github.com/amirgablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: prod
+  # managedNamespaceMetadata (weather-app.yaml) makes ArgoCD OWN the Namespace object (to put the mesh label on it).
+  # a Namespace is cluster-scoped -> the project must allow the kind, else: "Namespace is not permitted in project"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+# only allowed to be applied in prod and staging

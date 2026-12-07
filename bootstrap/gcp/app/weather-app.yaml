@@ -1,3 +1,4 @@
+# GKE copy of aws/app/weather-app.yaml: GitHub mirror, prod only, vals/platform-gke.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -12,8 +13,7 @@ spec:
   generators:
     - list:
         elements:
-          - env: prod
-          - env: staging
+          - env: prod # DR = prod only: the goal is the public site back, staging can wait for AWS
   template:
     metadata:
       name: 'weather-app-{{.env}}'
@@ -24,7 +24,8 @@ spec:
           valueFiles:
             - 'vals/values-{{.env}}.yaml' # connects the file to the vals file according to its env
             - 'vals/image-{{.env}}.yaml' # the image digest - only Jenkins and MRs change it
-        repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git
+            - 'vals/platform-gke.yaml'   # GKE objects (HealthCheckPolicy) + Secret Manager names
+        repoURL: https://github.com/amirgablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
         targetRevision: "main"
         path: "weather-app"
       destination:

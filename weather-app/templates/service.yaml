@@ -5,6 +5,10 @@ metadata:
   annotations:
     prometheus.io/scrape: "true" # Alloy scrapes every Service marked like this (its /metrics on the pods port 5000)
     prometheus.io/scheme: https  # the pods speak only HTTPS ,Alloy scrapes /metrics with https
+    {{- if eq .Values.platform "gke" }}
+    # GKE: the LB opens TLS to the pod on the port named "https" (EKS: protocol HTTPS in targetconf.yaml)
+    cloud.google.com/app-protocols: '{"https":"HTTPS"}'
+    {{- end }}
 spec:
   type: ClusterIP
   selector:

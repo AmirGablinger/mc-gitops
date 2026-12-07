@@ -1,0 +1,43 @@
+# root of the EKS cluster (AWS, the primary). was bootstrap/root.yaml (path bootstrap, recurse) in Infinity.
+# multi_cluster has TWO clusters reading ONE repo -> bootstrap/ is split:
+#   common/ = the same on both clusters,  aws/ = only here,  gcp/ = only on GKE (roots/gke.yaml)
+# name stays "root": deploy.sh (delete_gateways) and the lessons in the README talk about "root"
+# applied once by deploy.sh (chicken-and-egg), then it manages itself (3rd source = this file)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  sources: # several folders of the same repo -> one app (multi-source Application)
+    - repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git # GitLab inside the VPC
+      targetRevision: main
+      path: bootstrap/common
+      directory:
+        recurse: true # gives the ability to check subfolders
+    - repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git
+      targetRevision: main
+      path: bootstrap/aws
+      directory:
+        recurse: true
+    - repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git
+      targetRevision: main
+      path: roots
+      directory:
+        include: eks.yaml # manages itself - and never the GKE root
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+    # i added a retry because gateway-prod will fail until the CRDs and controllers are up
+    # syncwaves wont help because it can show healthy but still downloading the CRDs

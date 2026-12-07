@@ -1,0 +1,40 @@
+# root of the GKE cluster (GCP, the DR copy). applied by the failover (by hand in a DR test):
+#   kubectl --context <gke> apply -f roots/gke.yaml
+# reads the GitHub MIRROR, not GitLab: GitLab runs on EC2 and dies with AWS. GitLab push-mirrors every push there.
+# common/ = the same as on EKS, gcp/ = the GKE twins (gateways, Secret Manager store, PD disks, GCS dumps, app)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/amirgablinger/mc-gitops.git # public mirror - no token in the cluster
+      targetRevision: main
+      path: bootstrap/common
+      directory:
+        recurse: true
+    - repoURL: https://github.com/amirgablinger/mc-gitops.git
+      targetRevision: main
+      path: bootstrap/gcp
+      directory:
+        recurse: true
+    - repoURL: https://github.com/amirgablinger/mc-gitops.git
+      targetRevision: main
+      path: roots
+      directory:
+        include: gke.yaml # manages itself - and never the EKS root
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
