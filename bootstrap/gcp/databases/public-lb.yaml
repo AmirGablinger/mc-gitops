@@ -1,0 +1,52 @@
+# option A (2026-12-07): the DATA lives on GKE, the APP on EKS. these Services are the door from AWS into the
+# databases: a public L4 load balancer each (GKE external passthrough Network LB), on a FIXED IP reserved in
+# terraform/gcp/dr-base/db-ips.tf (EKS has the IPs in git: bootstrap/aws/databases/remote-services.yaml).
+# loadBalancerSourceRanges: GKE writes the firewall rule - ONLY the EKS NAT IP (fixed EIP mc-nat, made by hand,
+# terraform/aws/network) may connect. no VPN: the traffic crosses the internet. security is the NEXT stage -
+# Istio between the clouds (one east-west gateway + mTLS) replaces these 3 LBs.
+# the in-cluster Services (postgres-rw, mongodb, redis) stay as they are, for the jobs here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-lb
+  namespace: databases
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 34.89.240.227 # mc-db-postgres
+  loadBalancerSourceRanges: ["3.124.147.34/32"] # EKS NAT (mc-nat)
+  selector: # the primary only = what postgres-rw (CNPG) selects
+    cnpg.io/cluster: postgres
+    cnpg.io/instanceRole: primary
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-lb
+  namespace: databases
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 34.107.35.39 # mc-db-mongodb
+  loadBalancerSourceRanges: ["3.124.147.34/32"]
+  selector:
+    app: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-lb
+  namespace: databases
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 35.198.150.56 # mc-db-redis
+  loadBalancerSourceRanges: ["3.124.147.34/32"]
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379

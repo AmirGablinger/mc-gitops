@@ -103,7 +103,9 @@ spec:
               until mongosh $auth --quiet --eval 'db.runCommand({ping: 1})' > /dev/null 2>&1; do sleep 3; done
               for env in staging prod; do
                 [ -f /dump/weather_$env.archive.gz ] || { echo "weather_$env: no dump - fresh start"; continue; }
-                n=$(mongosh $auth --quiet --eval "db.getSiblingDB('weather_$env').getCollectionNames().length")
+                # 2>/dev/null: mongosh warns on stderr (no writable home) and the warning ended up IN $n -> "has
+                # Warning... 0 collections - not touching it" = the restore never ran (2026-12-07). HOME=/tmp below too
+                n=$(mongosh $auth --quiet --eval "db.getSiblingDB('weather_$env').getCollectionNames().length" 2>/dev/null)
                 if [ "$n" = "0" ]; then
                   mongorestore $auth --gzip --archive=/dump/weather_$env.archive.gz --nsInclude "weather_$env.*"
                   echo "weather_$env: restored"
@@ -113,6 +115,8 @@ spec:
               done
           envFrom:
             - secretRef: {name: mongodb}
+          env:
+            - {name: HOME, value: /tmp} # mongosh keeps its history/config in ~/.mongodb - /data/db is not ours
           volumeMounts:
             - {name: dump, mountPath: /dump}
       volumes:

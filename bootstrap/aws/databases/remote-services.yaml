@@ -1,0 +1,98 @@
+# option A (2026-12-07): the databases moved to GKE. the app keeps the SAME names it always used:
+#   postgres-rw.databases.svc.cluster.local / mongodb.databases.svc / redis.databases.svc
+# here they are Services WITHOUT a selector + a hand-made EndpointSlice -> the GKE public LB IPs
+# (bootstrap/gcp/databases/public-lb.yaml, fixed IPs from terraform/gcp/dr-base/db-ips.tf), over the internet.
+# GKE lets in only the EKS NAT IP. (no VPN; the next stage = Istio between the clouds)
+# headless (clusterIP None): DNS answers the GKE IP itself - and mongodb was headless before (clusterIP is immutable).
+# the app and its chart do not change at all.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-rw
+  namespace: databases
+  annotations:
+    # the old in-cluster Service of the same name had a clusterIP (immutable field) -> delete + create once
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  clusterIP: None
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: postgres-rw-gke
+  namespace: databases
+  labels:
+    kubernetes.io/service-name: postgres-rw # links the slice to the Service
+    endpointslice.kubernetes.io/managed-by: argocd # not the endpointslice controller (it would delete it)
+addressType: IPv4
+ports:
+  - name: postgres
+    port: 5432
+endpoints:
+  - addresses: ["34.89.240.227"] # GKE postgres-lb (mc-db-postgres)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: databases
+  annotations:
+    # the old in-cluster Service of the same name had a clusterIP (immutable field) -> delete + create once
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  clusterIP: None
+  ports:
+    - name: mongodb
+      port: 27017
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: mongodb-gke
+  namespace: databases
+  labels:
+    kubernetes.io/service-name: mongodb
+    endpointslice.kubernetes.io/managed-by: argocd
+addressType: IPv4
+ports:
+  - name: mongodb
+    port: 27017
+endpoints:
+  - addresses: ["34.107.35.39"] # GKE mongodb-lb (mc-db-mongodb)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: databases
+  annotations:
+    # the old in-cluster Service of the same name had a clusterIP (immutable field) -> delete + create once
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  clusterIP: None
+  ports:
+    - name: redis
+      port: 6379
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: redis-gke
+  namespace: databases
+  labels:
+    kubernetes.io/service-name: redis
+    endpointslice.kubernetes.io/managed-by: argocd
+addressType: IPv4
+ports:
+  - name: redis
+    port: 6379
+endpoints:
+  - addresses: ["35.198.150.56"] # GKE redis-lb (mc-db-redis)
