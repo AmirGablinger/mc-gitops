@@ -1,47 +1,61 @@
-# option A (2026-12-07): the databases moved to GKE. the app keeps the SAME names it always used:
+# the databases live on GKE (option A). the app keeps the SAME names it always used:
 #   postgres-rw.databases.svc.cluster.local / mongodb.databases.svc / redis.databases.svc
-# here they are ExternalName Services = a DNS CNAME inside the cluster -> <db>.db.amir-weather-application.click
-# (Route53, terraform/aws/dns/db-records.tf) -> the fixed IP of the GKE public load balancer
-# (bootstrap/gcp/databases/public-lb.yaml, terraform/gcp/dr-base/db-ips.tf). GKE lets in only the EKS NAT IP.
-# no VPN: over the internet. the next stage = Istio between the clouds.
-# first try: headless Services + hand-made EndpointSlices with the IPs - ArgoCD EXCLUDES EndpointSlice/Endpoints
-# by default (resource.exclusions), so they were never applied and the app had no database.
-# the app and its chart do not change at all.
+# stage 2 step 5 (2026-12-07): these are GLOBAL services of the cross-cloud Istio mesh.
+#   - a Service with NO selector (no pods here) = a local VIP, so the cluster DNS answers (the docs: a global
+#     Service must exist in every cluster that calls it)
+#   - istio.io/global "true" here AND on GKE (bootstrap/gcp/databases/*) -> istiod merges them: the endpoints are
+#     the GKE pods (it reads GKE through the remote secret), on network2
+#   - the app's ztunnel opens HBONE (mTLS, the shared root CA) to the GKE east-west gateway (:15008), which hands
+#     it to the GKE ztunnel of the DB pod. no public DB port, no IP allowlist - identity instead.
+# the ports (name + number) must match the GKE Services.
+# history: ExternalName -> <db>.db.<domain> -> public GKE LBs (stage 1); before that EndpointSlices, which ArgoCD
+# excludes by default.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: databases
+  labels:
+    istio.io/dataplane-mode: ambient # the docs enroll the global service's namespace in ambient on every cluster
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: postgres-rw
   namespace: databases
+  labels:
+    istio.io/global: "true"
   annotations:
-    # the old Service of the same name was another type (clusterIP is immutable) -> delete + create once
+    # the old Service of the same name was another type (ExternalName) -> delete + create once
     argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
-  type: ExternalName
-  externalName: postgres.db.amir-weather-application.click
+  ports:
+    - name: postgres
+      port: 5432
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: mongodb
   namespace: databases
+  labels:
+    istio.io/global: "true"
   annotations:
     argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
-  type: ExternalName
-  externalName: mongodb.db.amir-weather-application.click
+  ports:
+    - name: mongodb
+      port: 27017
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: redis
   namespace: databases
+  labels:
+    istio.io/global: "true"
   annotations:
     argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
-  type: ExternalName
-  externalName: redis.db.amir-weather-application.click
+  ports:
+    - name: redis
+      port: 6379

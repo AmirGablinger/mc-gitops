@@ -21,8 +21,13 @@ kind: Service
 metadata:
   name: mongodb
   namespace: databases
+  labels:
+    istio.io/global: "true" # stage 2 step 5: global service of the cross-cloud mesh (EKS has the twin, no pods)
+  annotations:
+    # was headless (clusterIP None) - the mesh routes cross-cluster by the Service VIP, a headless Service has none.
+    # clusterIP is immutable -> delete + create once. (the StatefulSet does not need it headless: 1 replica)
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
-  clusterIP: None
   selector:
     app: mongodb
   ports:

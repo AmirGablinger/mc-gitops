@@ -8,6 +8,12 @@ metadata:
     argocd.argoproj.io/sync-wave: "1" # after its Secrets
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true # a CRD kind of CNPG wave -1
 spec:
+  # stage 2 step 5: postgres-rw is a GLOBAL service of the cross-cloud mesh (the app on EKS reaches it through the
+  # east-west gateway). CNPG makes postgres-rw itself and would wipe a hand-added label - inheritedMetadata is
+  # copied onto every object CNPG creates (its Services too). EKS has a postgres-rw with the same label + no pods.
+  inheritedMetadata:
+    labels:
+      istio.io/global: "true"
   imageName: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie
   storage:
     storageClass: gp3 # from storageclass.yaml

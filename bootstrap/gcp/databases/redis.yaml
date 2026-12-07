@@ -52,6 +52,8 @@ kind: Service
 metadata:
   name: redis # = redis.databases.svc.cluster.local (the app's default REDIS_HOST)
   namespace: databases
+  labels:
+    istio.io/global: "true" # stage 2 step 5: global service of the cross-cloud mesh (EKS has the twin, no pods)
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
