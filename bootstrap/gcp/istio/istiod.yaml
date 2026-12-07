@@ -1,0 +1,54 @@
+# GKE istiod (was common/istio/istiod.yaml - one per cluster now, for the multicluster values)
+# istiod gives every pod an identity
+# its a deployment
+# cert per SA
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istiod
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # after base
+spec:
+  project: default
+  source:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: istiod
+    targetRevision: 1.32.1
+    helm:
+      valuesObject:
+        profile: ambient
+        # multicluster (stage 2): ONE mesh over EKS + GKE, multi-primary (an istiod per cluster), multi-network
+        global:
+          meshID: mc            # the same on both clusters = one mesh
+          multiCluster:
+            clusterName: gke    # unique per cluster (the remote secrets use this name)
+          network: network2     # each cloud is its own network -> cross traffic goes through the east-west gateway
+        env:
+          AMBIENT_ENABLE_MULTI_NETWORK: "true" # ambient multicluster (beta in 1.32)
+          AMBIENT_ENABLE_BAGGAGE: "true"       # carries the source cluster/network in HBONE (needed cross-network)
+        # the chart makes an HPA by default. an HPA needs metrics-server (we have none) -> "no metrics" -> ArgoCD calls
+        # it Degraded -> istiod app Degraded -> root waits on wave -1 forever and the databases + app never sync.
+        # one istiod pod is plenty for a few pods (it only hands out certificates and config)
+        autoscaleEnabled: false
+        resources:
+          # chart default asks 500m CPU ,2Gi RAM sized for big clusters
+          requests:
+            cpu: 100m
+            memory: 512Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: istio-system
+  # istiod writes its ca into its own webhooks at runtime, ignore it, else ArgoCD fights it forever
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle", ".webhooks[]?.failurePolicy"]
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["ServerSideApply=true", "RespectIgnoreDifferences=true"]

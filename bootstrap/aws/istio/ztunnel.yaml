@@ -1,3 +1,4 @@
+# EKS ztunnel (was common/istio/ztunnel.yaml - one per cluster now, for the multicluster values)
 # Iztunnel a proxy as daemonset
 # pod A request goes to ztunnel A goes encrypted via MTLS to ztunnel B and sent to  pod B
 apiVersion: argoproj.io/v1alpha1
@@ -12,7 +13,12 @@ spec:
   source:
     repoURL: https://blob.istio.io/istio-release/charts
     chart: ztunnel
-    targetRevision: 1.31.4
+    targetRevision: 1.32.1
+    helm:
+      valuesObject:
+        multiCluster:
+          clusterName: eks # = istiod's clusterName
+        network: network1
   destination:
     server: https://kubernetes.default.svc
     namespace: istio-system

@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://blob.istio.io/istio-release/charts
     chart: cni # in here the apply of the istio cni as a daemonset and its RBAC i manage it via values in helm:...
-    targetRevision: 1.31.4
+    targetRevision: 1.32.1
     helm:
       valuesObject:
         profile: ambient

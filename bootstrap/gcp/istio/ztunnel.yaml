@@ -1,0 +1,28 @@
+# GKE ztunnel (was common/istio/ztunnel.yaml - one per cluster now, for the multicluster values)
+# Iztunnel a proxy as daemonset
+# pod A request goes to ztunnel A goes encrypted via MTLS to ztunnel B and sent to  pod B
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ztunnel
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: ztunnel
+    targetRevision: 1.32.1
+    helm:
+      valuesObject:
+        multiCluster:
+          clusterName: gke # = istiod's clusterName
+        network: network2
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: istio-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

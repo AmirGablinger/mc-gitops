@@ -1,0 +1,10 @@
+# istio-system of EKS with its NETWORK label (stage 2, multicluster): istiod maps this cluster's endpoints and
+# gateways to network1. (GKE: gcp/istio/quota.yaml has the same Namespace with network2)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-system
+  labels:
+    topology.istio.io/network: network1
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2" # before istiod / ztunnel (-1)
