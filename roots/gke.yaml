@@ -10,17 +10,17 @@ metadata:
 spec:
   project: default
   sources:
-    - repoURL: https://github.com/amirgablinger/mc-gitops.git # public mirror - no token in the cluster
+    - repoURL: https://github.com/AmirGablinger/mc-gitops.git # public mirror - no token in the cluster
       targetRevision: main
       path: bootstrap/common
       directory:
         recurse: true
-    - repoURL: https://github.com/amirgablinger/mc-gitops.git
+    - repoURL: https://github.com/AmirGablinger/mc-gitops.git
       targetRevision: main
       path: bootstrap/gcp
       directory:
         recurse: true
-    - repoURL: https://github.com/amirgablinger/mc-gitops.git
+    - repoURL: https://github.com/AmirGablinger/mc-gitops.git
       targetRevision: main
       path: roots
       directory:

@@ -10,7 +10,7 @@ metadata:
 spec:
   description: weather-app prod only (GKE = the DR copy, no staging)
   sourceRepos:
-    - https://github.com/amirgablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
+    - https://github.com/AmirGablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
   destinations:
     - server: https://kubernetes.default.svc
       namespace: prod

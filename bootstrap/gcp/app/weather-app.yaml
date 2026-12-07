@@ -25,7 +25,7 @@ spec:
             - 'vals/values-{{.env}}.yaml' # connects the file to the vals file according to its env
             - 'vals/image-{{.env}}.yaml' # the image digest - only Jenkins and MRs change it
             - 'vals/platform-gke.yaml'   # GKE objects (HealthCheckPolicy) + Secret Manager names
-        repoURL: https://github.com/amirgablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
+        repoURL: https://github.com/AmirGablinger/mc-gitops.git # the GitHub mirror (GitLab dies with AWS)
         targetRevision: "main"
         path: "weather-app"
       destination:
