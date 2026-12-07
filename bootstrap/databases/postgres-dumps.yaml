@@ -1,5 +1,6 @@
 # Postgres <-> S3 (s3://mc-db-backups-<acct>-eu-central-1/postgres/weather_<env>.dump, versioning keeps old ones).
-#   backup  = a CronJob that NEVER runs by itself (suspend). deploy.sh teardown runs it once:
+#   backup  = a CronJob EVERY HOUR at :15 (multi_cluster: the DR copy needs fresh dumps - GCP copies S3 -> GCS at :30,
+#             RPO ~1h15m). deploy.sh teardown still runs one extra time before destroy:
 #             kubectl -n databases create job --from=cronjob/postgres-backup ... and waits for it
 #   restore = a Job that runs once per rebuild: a dump exists AND the database is empty -> load it
 # both: pg tool in an initContainer/container + aws-cli, files passed through an emptyDir. official images only.
@@ -16,8 +17,9 @@ metadata:
   name: postgres-backup
   namespace: databases
 spec:
-  suspend: true # never on a schedule - only `kubectl create job --from` at teardown
-  schedule: "0 0 1 1 *" # required by the API, never used (suspended)
+  # Infinity: suspend true, only at teardown. here every hour = the RPO of the GCP DR copy
+  schedule: "15 * * * *"
+  concurrencyPolicy: Forbid # a slow dump is never doubled by the next hour
   jobTemplate:
     spec:
       backoffLimit: 1

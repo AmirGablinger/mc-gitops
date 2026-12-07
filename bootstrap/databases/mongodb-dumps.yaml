@@ -1,5 +1,5 @@
 # MongoDB <-> S3 (s3://mc-db-backups-<acct>-eu-central-1/mongodb/weather_<env>.archive.gz). same pattern as postgres:
-#   backup  = suspended CronJob, deploy.sh teardown runs it once and waits
+#   backup  = CronJob every hour at :15 (DR copy, see postgres-dumps.yaml) + deploy.sh teardown runs it once and waits
 #   restore = a Job once per rebuild: a dump exists AND the database has no collections -> load it
 # AWS access: Pod Identity on SA mongodb-backup (terraform/cluster/db-backups.tf) - only the mongodb/ prefix.
 apiVersion: v1
@@ -14,8 +14,9 @@ metadata:
   name: mongodb-backup
   namespace: databases
 spec:
-  suspend: true # never on a schedule - only `kubectl create job --from` at teardown
-  schedule: "0 0 1 1 *" # required by the API, never used
+  # Infinity: suspend true, only at teardown. here every hour = the RPO of the GCP DR copy
+  schedule: "15 * * * *"
+  concurrencyPolicy: Forbid # a slow dump is never doubled by the next hour
   jobTemplate:
     spec:
       backoffLimit: 1
