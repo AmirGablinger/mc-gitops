@@ -46,6 +46,13 @@ spec:
                 region     = "eu-central-1"
                 kms_key_id = "alias/mc-vault"
               }
+
+              # Vault 2.0 BREAKING change: sys/generate-root needs a valid token + the recovery key (1.x: the key
+              # alone). we revoke the root token after every setup -> without this there is NO way back to admin
+              # (2026-12-07: stuck, had to re-init). the documented backward-compat switch, my decision (option A).
+              # risk: bogus key fragments can block an attempt - needs access from INSIDE the cluster (Vault has no
+              # route/LB). recover admin: generate-root with the recovery key (Secret Manager mc-vault-init).
+              enable_unauthenticated_access = ["generate-root"]
   destination:
     server: https://kubernetes.default.svc
     namespace: vault
