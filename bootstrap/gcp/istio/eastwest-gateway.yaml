@@ -1,0 +1,27 @@
+# stage 2 step 3: the GKE door of the cross-cloud mesh. ztunnels on EKS (network1) reach GKE pods ONLY through here:
+# HBONE (HTTP CONNECT over mTLS) on 15008, double-encrypted, certs from the shared root CA (cacerts).
+# istiod 1.32 owns GatewayClass istio-east-west: it makes the Deployment + a LoadBalancer Service from this Gateway.
+# GKE: a LoadBalancer Service gets an external passthrough L4 LB by itself - no annotations needed
+# (on EKS the AWS LB Controller needs 4 of them, see aws/istio/eastwest-gateway.yaml).
+# no source allowlist on purpose: only a workload with a cert from OUR root CA gets through (ISTIO_MUTUAL).
+# (deploy.sh delete_gke_lbs deletes it before the GKE destroy - a forwarding rule left behind blocks the VPC delete)
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: istio-eastwestgateway
+  namespace: istio-system
+  labels:
+    topology.istio.io/network: network2 # = this cluster's network (istiod values)
+  annotations:
+    argocd.argoproj.io/sync-wave: "0" # after istiod (-1): istiod creates the GatewayClass
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  gatewayClassName: istio-east-west
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+      tls:
+        mode: Terminate # = double HBONE: the outer tunnel ends here, the inner one goes on to the pod
+        options:
+          gateway.istio.io/tls-terminate-mode: ISTIO_MUTUAL
