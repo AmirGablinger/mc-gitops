@@ -1,9 +1,10 @@
 # GKE twin of aws/istio/cni.yaml. on GKE the node OS is Container-Optimized OS: /opt is read-only, the CNI
 # binaries live in /home/kubernetes/bin.
-# global.platform gke alone is NOT enough under ArgoCD: the gke profile leaves cniBinDir empty and lets the chart
-# detect GKE from the cluster version ("-gke" in it) - but ArgoCD renders charts with a clean version (v1.36.4),
-# so the chart falls back to /opt/cni/bin -> "read-only file system", istio-cni CrashLoop, every meshed pod
-# loses the network (2026-12-07). so: the path explicitly.
+# NOT global.platform gke under ArgoCD: the gke profile sets cniBinDir "" (it even wins over my own cniBinDir -
+# tested with helm template) and lets the chart detect GKE from the cluster version ("-gke" in it). ArgoCD renders
+# charts with a clean version (v1.36.4) -> fallback /opt/cni/bin -> "read-only file system", istio-cni CrashLoop,
+# every meshed pod loses the network (2026-12-07). so: no platform, the path explicitly. the system-node-critical
+# ResourceQuota the gke profile would add comes from quota.yaml.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -20,8 +21,6 @@ spec:
     helm:
       valuesObject:
         profile: ambient
-        global:
-          platform: gke # still useful: the chart adds its own ResourceQuota for system-node-critical
         cniBinDir: /home/kubernetes/bin
   destination:
     server: https://kubernetes.default.svc
