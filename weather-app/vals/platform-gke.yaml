@@ -1,4 +1,0 @@
-# GKE (GCP, DR copy): HealthCheckPolicy + app-protocols annotation instead of the AWS TargetGroupConfiguration,
-# and Secret Manager names (no "/" allowed): weather-app-<env>
-platform: gke
-appSecretKey: weather-app-prod # DR runs prod only (bootstrap/gcp/app)

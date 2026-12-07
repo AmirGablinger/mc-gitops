@@ -24,7 +24,6 @@ spec:
           valueFiles:
             - 'vals/values-{{.env}}.yaml' # connects the file to the vals file according to its env
             - 'vals/image-{{.env}}.yaml' # the image digest - only Jenkins and MRs change it
-            - 'vals/platform-eks.yaml'   # multi_cluster: which cloud renders the chart (ALB objects)
         repoURL: http://gitlab-internal.amir-weather-application.click/mc/gitops.git
         targetRevision: "main"
         path: "weather-app"

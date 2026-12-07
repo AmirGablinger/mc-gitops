@@ -15,7 +15,3 @@ hpa:
 # Argo Rollouts canary will be set only in prod so the default is false
 rollout:
   enabled: false
-
-# which cloud renders the chart: eks | gke - REQUIRED, from vals/platform-<cloud>.yaml (the ApplicationSet of each
-# cluster adds it). no default: a wrong cloud = an object the other cloud does not know
-platform: ""
