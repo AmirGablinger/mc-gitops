@@ -1,0 +1,18 @@
+# RUN ON: GKE.  the smallest one: kill the Postgres pod once (CNPG brings a new one on the same disk)
+# hypothesis: login fails for ~30-60s (the only instance is gone), /health stays 200 (the app process lives),
+#   then everything recovers by itself, no data lost (the PVC stays). the app may keep failing longer if it
+#   does not reconnect -> that would be a finding.
+# watch: steady-state.sh | kubectl --context GKE -n databases get pods -w | EKS app logs ("User database unavailable")
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: postgres-pod-kill
+  namespace: chaos-mesh
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces: [databases]
+    labelSelectors:
+      cnpg.io/cluster: postgres
+# results:

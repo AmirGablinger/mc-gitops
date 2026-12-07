@@ -1,0 +1,53 @@
+# stage 3: chaos engineering - Chaos Mesh (CNCF) on BOTH clusters. an operator: an experiment is a k8s object
+# (PodChaos, NetworkChaos, ...) - apply it = the fault starts, delete it / its duration ends = it stops.
+# the experiments themselves live in gitops/chaos/ - NOT synced by ArgoCD on purpose: they run only by hand.
+# chaos-daemon = a privileged DaemonSet on every node (it enters the pod's network namespace to add delay/loss,
+# kills containers through the container runtime) -> it must know the runtime: EKS + GKE both run containerd.
+# dashboard: ClusterIP only, securityMode (needs a token) - reach it with kubectl port-forward, never a route.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: chaos-mesh
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0" # nothing depends on it
+spec:
+  project: default
+  source:
+    repoURL: https://charts.chaos-mesh.org
+    chart: chaos-mesh
+    targetRevision: 2.8.8 # 2.8.9 was 9 days old - let it age
+    helm:
+      valuesObject:
+        chaosDaemon:
+          runtime: containerd
+          socketPath: /run/containerd/containerd.sock
+        dashboard:
+          create: true
+          securityMode: true
+        controllerManager:
+          replicaCount: 1 # the default is 3 (HA) - one is plenty here
+        # the chart makes its webhook certs with Helm's genCA = NEW random certs on EVERY render -> under ArgoCD a
+        # new cert every sync, the webhook breaks, the app is OutOfSync forever. cert-manager (common/) makes them
+        # once and injects the CA into the webhooks instead.
+        webhook:
+          certManager:
+            enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: chaos-mesh
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io # cert-manager's cainjector writes the caBundle - not git
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]
+    - kind: Secret # chaosd client certs (physical-machine mode, unused here) - still genCA, random every render
+      name: chaos-mesh-chaosd-client-certs
+      jsonPointers: ["/data"]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true", "RespectIgnoreDifferences=true"] # big CRDs

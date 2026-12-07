@@ -1,0 +1,19 @@
+# RUN ON: EKS.  the control plane dies, the data plane stays: istiod on EKS fails for 120s
+# hypothesis: NOTHING breaks - ztunnel already has the config (lesson 1: control plane = before the request).
+#   what WOULD break: anything NEW during the 120s (a new pod gets no cert, a GKE pod change is not learned).
+# extra test: during the 120s delete a weather-app pod on EKS - does the new one get mesh certificates?
+# watch: steady-state.sh | istioctl --context EKS ztunnel-config workload (still lists the GKE endpoints?)
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: istiod-down
+  namespace: chaos-mesh
+spec:
+  action: pod-failure
+  mode: all
+  duration: "120s"
+  selector:
+    namespaces: [istio-system]
+    labelSelectors:
+      app: istiod
+# results:

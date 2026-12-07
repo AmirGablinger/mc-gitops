@@ -1,0 +1,22 @@
+# RUN ON: GKE.  a slow database: +100ms (±10ms) on every packet to the Postgres pod, for 2 minutes
+# hypothesis: login still works but gets slower by a few hundred ms (several round trips per login); no errors.
+#   if a timeout in the app is shorter than the sum -> errors = a finding.
+# watch: steady-state.sh (the ms column) | Postgres slow logs
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: latency-to-postgres
+  namespace: chaos-mesh
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces: [databases]
+    labelSelectors:
+      cnpg.io/cluster: postgres
+  delay:
+    latency: "100ms"
+    jitter: "10ms"
+  direction: to
+  duration: "2m"
+# results:
