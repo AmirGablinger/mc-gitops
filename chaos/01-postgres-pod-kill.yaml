@@ -16,3 +16,9 @@ spec:
     labelSelectors:
       cnpg.io/cluster: postgres
 # results:
+# 2026-12-08 11:31:10 UTC - HELD (better than the hypothesis):
+#   steady-state.sh: 61/65 ok (93%), longest outage 10s. /health 200 the whole time.
+#   timeline: kill 11:31:10 -> last good login :11 -> first "User database unavailable" :13 -> 4 failed logins ->
+#   new postgres-1 Ready :24 (14s, same PVC, CNPG "healthy") -> logins OK again ~:27. no app restart, it reconnected.
+#   why so fast: ONE instance = CNPG just restarts Postgres, no failover. 2+ instances = a promotion = another test.
+#   note: the symptom lags the cause (kill :10, first error :13) - open connections fail only when next used.
