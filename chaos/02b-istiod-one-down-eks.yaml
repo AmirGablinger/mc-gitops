@@ -1,0 +1,24 @@
+# RUN ON: EKS.  copy of 02 after its fix (istiod replicaCount 2 + PDB): only ONE of the two istiods fails, 120s
+# = the realistic case HA is for (a crash, a node swap). 02 itself (mode all = a full istiod outage) stays as it was.
+# hypothesis: NOTHING breaks, AND a new pod created during the 120s joins the mesh (the other istiod serves it).
+# test: at t+30s delete one staging pod (staging has 2 now) -> 100% ok expected.
+# watch: steady-state.sh | istioctl --context EKS ztunnel-config workload (still lists the GKE endpoints?)
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: istiod-one-down
+  namespace: chaos-mesh
+spec:
+  action: pod-failure
+  mode: one # 02 used all
+  duration: "120s"
+  selector:
+    namespaces: [istio-system]
+    labelSelectors:
+      app: istiod
+# results:
+# results:
+# 2026-12-08 11:55:24 UTC - HELD (the fix works): 34/35 probes ok over 135s, the second istiod served everything.
+#   the staging pod deleted at t+30s: its replacement joined the mesh at once (ztunnel "timed out waiting for workload": 0)
+#   the 1 failed login = the request that hit the pod while it was being killed - no preStop delay in the chart
+#   (a known Infinity gap: "preStop sleep"), NOT the mesh. next small fix: preStop sleep ~5s + terminationGracePeriod.
