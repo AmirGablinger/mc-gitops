@@ -149,6 +149,21 @@ spec:
                   endpoint = "0.0.0.0:4318"
                 }
                 output {
+                  traces = [otelcol.processor.transform.cross_cloud.input]
+                }
+              }
+              // stage 4: mark every span that LEAVES for GCP - the databases live on GKE (option A), so a call to
+              // <db>.databases.svc crosses the mesh to the other cloud. TraceQL: { span.peer.cloud = "gcp" }
+              otelcol.processor.transform "cross_cloud" {
+                error_mode = "ignore"
+                trace_statements {
+                  context    = "span"
+                  statements = [
+                    `set(attributes["peer.cloud"], "gcp") where IsMatch(attributes["server.address"], ".*\\.databases\\.svc\\.cluster\\.local")`,
+                    `set(attributes["peer.cloud"], "gcp") where IsMatch(attributes["net.peer.name"], ".*\\.databases\\.svc\\.cluster\\.local")`,
+                  ]
+                }
+                output {
                   traces = [otelcol.processor.batch.default.input]
                 }
               }

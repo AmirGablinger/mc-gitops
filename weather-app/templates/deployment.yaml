@@ -50,7 +50,8 @@ spec:
           - name: OTEL_SERVICE_NAME
             value: weather-app # how the app is called in Tempos search
           - name: OTEL_RESOURCE_ATTRIBUTES
-            value: deployment.environment={{ .Values.appEnv }} # staging and prod to tell the traces apart
+            # staging and prod to tell the traces apart + WHERE it runs (stage 4, multi-cloud): every span says eks / aws
+            value: deployment.environment={{ .Values.appEnv }},k8s.cluster.name=eks,cloud.provider=aws,cloud.region=eu-central-1
           envFrom:
           - secretRef:
               name: weather-app
