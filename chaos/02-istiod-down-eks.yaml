@@ -17,3 +17,12 @@ spec:
     labelSelectors:
       app: istiod
 # results:
+# 2026-12-08 11:37:31 UTC - PART 1 HELD, PART 2 = A FINDING
+#   t+0..28s (istiod down): every probe OK - incl. the cross-cloud DB calls. ztunnel serves from the config it has.
+#   t+30s deleted the staging pod (1 replica) while istiod was down:
+#     new pod Ready 11:38:21 (kubelet probes BYPASS the mesh, 169.254.7.127) - but ztunnel rejected ALL its inbound:
+#     "failed to fetch information about local workload ... timed out waiting for workload from xds"
+#     -> the site was down ~90s (502/503 from the ALB, then timeouts) until istiod came back (11:39:31), OK at :37.
+#   LESSON: with istiod down, every NEW pod (deploy, crash-restart, HPA scale-up, Karpenter node swap) is a black hole
+#     that Kubernetes calls Ready. fixes: istiod HA (replicaCount 2 + PDB - today ONE istiod), >= 2 replicas per app
+#     (staging has 1), an alert on istiod being down (both clusters are in Mimir now).
