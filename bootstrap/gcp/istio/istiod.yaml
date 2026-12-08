@@ -31,6 +31,10 @@ spec:
         # it Degraded -> istiod app Degraded -> root waits on wave -1 forever and the databases + app never sync.
         # one istiod pod is plenty for a few pods (it only hands out certificates and config)
         autoscaleEnabled: false
+        # chaos 02 (2026-12-08): with ONE istiod, every NEW pod during its outage is a black hole (ztunnel does not know
+        # it, Kubernetes still says Ready) -> 2 replicas. the chart then also makes a PodDisruptionBudget (minAvailable 1)
+        # by itself - it does that only when replicaCount > 1
+        replicaCount: 2
         resources:
           # chart default asks 500m CPU ,2Gi RAM sized for big clusters
           requests:

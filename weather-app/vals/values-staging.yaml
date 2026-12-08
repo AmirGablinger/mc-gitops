@@ -1,3 +1,4 @@
 appEnv: staging
 gateway: tools
 hostname: staging.amir-weather-application.click
+replicas: 2 # chaos 02 (2026-12-08): 1 replica = a pod restart is a full outage (it was ~90s while istiod was down)

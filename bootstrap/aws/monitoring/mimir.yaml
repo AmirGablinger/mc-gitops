@@ -75,12 +75,23 @@ data:
       - name: weather-app
         rules:
           - alert: WeatherAppDown
-            expr: kube_deployment_status_replicas_available{namespace="prod", deployment="weather-app"} == 0
+            # prod runs as an Argo ROLLOUT, not a Deployment - kube_deployment_* never had it, this alert could never
+            # fire (found 2026-12-08). count the Ready app pods instead; "or vector(0)" = no pods at all is 0, not empty
+            expr: (sum(kube_pod_status_ready{cluster="eks", namespace="prod", condition="true", pod=~"weather-app-.*"}) or vector(0)) == 0
             for: 2m
             labels:
               severity: critical
             annotations:
               summary: "weather-app in prod has no available pod - the site is down"
+      - name: mesh # chaos 02: istiod down = no new pod can join the mesh (both clusters, kube-state-metrics on each)
+        rules:
+          - alert: IstiodDown
+            expr: kube_deployment_status_replicas_available{namespace="istio-system", deployment="istiod"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "istiod down in {{ $labels.cluster }} - new pods get no mesh identity (ztunnel rejects them)"
 ---
 apiVersion: apps/v1
 kind: Deployment
