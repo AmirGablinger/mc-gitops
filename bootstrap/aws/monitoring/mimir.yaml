@@ -147,6 +147,8 @@ kind: Service
 metadata:
   name: mimir # how alloy pushes to it
   namespace: monitoring
+  labels:
+    istio.io/global: "true" # stage 4: Alloy on GKE pushes here through the mesh (GKE has a stub mimir Service)
 spec:
   selector:
     app: mimir

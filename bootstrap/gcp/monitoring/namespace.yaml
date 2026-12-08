@@ -1,0 +1,9 @@
+# stage 4: monitoring on GKE = only Alloy + kube-state-metrics; the LGTM stack itself stays on EKS
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # before the apps in it
+  labels:
+    istio.io/dataplane-mode: ambient # in the mesh - its traffic to EKS goes through ztunnel + the east-west gateway

@@ -1,0 +1,18 @@
+# stage 4: Loki as a GLOBAL service of the cross-cloud mesh, so Alloy on GKE can push its logs here.
+# the loki Service belongs to the loki chart -> instead of patching the chart, a second Service on the same pods.
+# (mimir is plain YAML - its own Service got the label directly, aws/monitoring/mimir.yaml)
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki-mesh
+  namespace: monitoring
+  labels:
+    istio.io/global: "true"
+spec:
+  selector: # = the chart's loki Service
+    app.kubernetes.io/component: single-binary
+    app.kubernetes.io/instance: loki
+    app.kubernetes.io/name: loki
+  ports:
+    - name: http
+      port: 3100

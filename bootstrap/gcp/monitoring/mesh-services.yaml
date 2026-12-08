@@ -1,0 +1,26 @@
+# stage 4: STUBS of the EKS monitoring services - no pods here, a local VIP so DNS answers (like the database stubs on
+# EKS, the other way round). istio.io/global merges them with the real ones on EKS: aws/monitoring/mimir.yaml +
+# aws/monitoring/mesh-services.yaml. the names + ports must match exactly.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mimir
+  namespace: monitoring
+  labels:
+    istio.io/global: "true"
+spec:
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki-mesh
+  namespace: monitoring
+  labels:
+    istio.io/global: "true"
+spec:
+  ports:
+    - name: http
+      port: 3100

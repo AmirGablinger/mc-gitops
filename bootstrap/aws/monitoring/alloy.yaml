@@ -49,6 +49,7 @@ spec:
             content: |
               // where every metric goes
               prometheus.remote_write "mimir" {
+                external_labels = { cluster = "eks" } // stage 4: two clusters push into ONE Mimir - this tells them apart
                 endpoint {
                   url = "http://mimir.monitoring.svc:8080/api/v1/push"
                 }
@@ -133,6 +134,7 @@ spec:
                 forward_to = [loki.write.loki.receiver]
               }
               loki.write "loki" {
+                external_labels = { cluster = "eks" } // same for logs (GKE: cluster = "gke")
                 endpoint {
                   url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
                 }

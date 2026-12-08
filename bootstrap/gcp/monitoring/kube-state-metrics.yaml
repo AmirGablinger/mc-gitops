@@ -1,0 +1,30 @@
+# GKE copy of aws/monitoring/kube-state-metrics.yaml (stage 4): pod restarts / readiness of the GKE side (chaos)
+# kube-state-metrics creates the metrics that mimir can understand  via promql
+# it creates from the pods via the api server
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-state-metrics
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-state-metrics
+    targetRevision: 9.0.1
+    helm:
+      valuesObject:
+        fullnameOverride: kube-state-metrics
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {memory: 256Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+# amir note:
+# it gets data of what is happening in the cluster from watching the api server and alloy takes data from it

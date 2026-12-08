@@ -1,4 +1,6 @@
 # chaos experiments (stage 3) - NOT synced by ArgoCD: run by hand, one at a time
+kept simple on purpose (my call): 01 = a database dies (data plane), 02 = the mesh control plane dies.
+more later only if these teach something new (ideas: east-west gateway down, latency to Postgres - git history).
 
 every experiment = steady state -> hypothesis -> inject -> observe -> learn (the comment at the top of each file).
 1. terminal 1: ./steady-state.sh            (staging, every 2s: /health = app alive, login = app + Postgres + Redis)
